@@ -8,6 +8,7 @@ import {
 import express, { type ErrorRequestHandler } from "express";
 import helmet from "helmet";
 import { codex, issuer, metadata, oauth, type State, scope } from "./auth.js";
+import { denied } from "./consent.js";
 import { connect, file, get, type Inbox, list, listing, mailbox, message, read, search } from "./mail.js";
 import { MailError } from "./mime.js";
 
@@ -125,7 +126,9 @@ export function application(
       req.headers.host !== host ||
       (req.headers.origin !== undefined && req.headers.origin !== issuer)
     )
-      return res.sendStatus(403);
+      return req.path === "/approve"
+        ? res.status(403).type("html").send(denied("browser"))
+        : res.sendStatus(403);
     if (
       req.url.includes("?") &&
       (req.path !== "/authorize" ||

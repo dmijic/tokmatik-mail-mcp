@@ -9,6 +9,8 @@
 | 403 | Verify exact Host, trusted HTTPS proxy, Origin, scope and fresh authorization. Never disable checks. |
 | invalid_request on authorize | Compare registered client ID, exact redirect, resource, state, scope and S256 support. |
 | Approval expired or missing cookie | Start again from the client. Use one tab and complete the form within five minutes. Enable first-party cookies. Never resend a stale form. |
+| Owner key did not match | Check your password manager for the service OWNER_KEY. One correction is allowed with a fresh nonce and the original deadline. Check the remember option again if desired. No credentials are echoed. |
+| Browser verification failed | Start from the client in a single tab. Check HTTPS proxy headers and the exact origin. Never relax the origin check. |
 | Client remains disconnected after approval | Check client settings. Check for a token exchange after the redirect using path and status only. Keep full OAuth URLs private. |
 | 429 or temporary unavailability | Stop concurrent requests. Wait a minute, then check session and mailbox limits. |
 | Mail unavailable | Check implicit TLS, IMAP activation, provider limits and credentials before restarting. Avoid automatic login retries. |

@@ -4,7 +4,7 @@ import type { Express, Request, Response } from "express";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import { config } from "./config.js";
-import { consent, expired } from "./consent.js";
+import { consent, denied, expired } from "./consent.js";
 export const issuer = new URL(config.MCP_PUBLIC_URL).origin,
   resource = `${issuer}/mcp`,
   scope = "mail.read",
@@ -331,7 +331,7 @@ export function oauth(app: Express, db: State, key: string) {
     if (record.data.remembered) {
       const session = await verified(req);
       if (!session || hash(session) !== record.data.remembered || provided || remember)
-        return res.sendStatus(403);
+        return res.status(403).type("html").send(denied("browser"));
       if (forget) {
         await db.consume("browser", session);
         res.clearCookie(browserCookie, cookieOptions);
@@ -344,8 +344,21 @@ export function oauth(app: Express, db: State, key: string) {
           );
       }
     } else {
-      if (forget || !provided || !timingSafeEqual(Buffer.from(hash(provided)), Buffer.from(hash(key))))
-        return res.sendStatus(403);
+      if (forget || !provided) return res.status(403).type("html").send(denied("browser"));
+      if (!timingSafeEqual(Buffer.from(hash(provided)), Buffer.from(hash(key)))) {
+        if (record.data.retry) return res.status(403).type("html").send(denied("key"));
+        // Keep the original deadline and browser binding. The previous nonce was consumed.
+        const nonce = randomBytes(32).toString("hex");
+        await db.put("form", cookie + nonce, record.client.id, record.expires.getTime(), {
+          ...record.data,
+          retry: true,
+        });
+        return res
+          .status(403)
+          .set("Referrer-Policy", "strict-origin")
+          .type("html")
+          .send(consent(record.client.id, nonce, false, true));
+      }
       if (remember) newCookie = randomBytes(32).toString("hex");
     }
     const out = new OAuth.Response();

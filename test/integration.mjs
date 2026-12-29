@@ -154,7 +154,9 @@ test("HTTP, MariaDB, MCP SDK and controlled IMAP", async (t) => {
   await t.test("Form preserves Origin without parameters and rejects null Origin", async () => {
     const page = await authorize();
     assert.equal(page.headers.get("referrer-policy"), "strict-origin");
-    assert.equal((await post("/approve", {}, { Origin: "null" })).status, 403);
+    const rejected = await post("/approve", {}, { Origin: "null" });
+    assert.equal(rejected.status, 403);
+    assert.match(await rejected.text(), /Browser verification failed/);
     assert.equal((await post("/approve", {}, { Origin: "https://example.invalid" })).status, 403);
     assert.equal((await fetch(`${url}/healthz`)).headers.get("referrer-policy"), "no-referrer");
   });
@@ -181,6 +183,41 @@ test("HTTP, MariaDB, MCP SDK and controlled IMAP", async (t) => {
       const error = await result.text();
       assert.match(error, /within 5 minutes/);
       assert.ok(!error.includes(key) && !error.includes(nonce) && !error.includes("<form"));
+    }
+    await start();
+  });
+  await t.test("One owner correction uses a fresh nonce and keeps the original expiry", async () => {
+    for (const correct of [false, true]) {
+      await start();
+      const page = await authorize();
+      const Cookie = page.headers.get("set-cookie").split(";")[0];
+      const cookie = Cookie.split("=")[1];
+      const nonceOf = (html) => /name="nonce" value="(\w+)"/.exec(html)[1];
+      const first = nonceOf(await page.text());
+      const expires = (await db.load("form", cookie + first)).expires;
+      const submit = (nonce, value) =>
+        post("/approve", { nonce, key: value, remember: "yes" }, { Origin: issuer, Cookie });
+      const wrong = random();
+      const r = await submit(first, wrong);
+      assert.equal(r.status, 403);
+      assert.equal(r.headers.has("location"), false);
+      assert.equal(r.headers.has("set-cookie"), false);
+      assert.equal(r.headers.get("referrer-policy"), "strict-origin");
+      const body = await r.text();
+      assert.match(body, /Owner key did not match/);
+      assert.ok(!body.includes(wrong) && !body.includes(key));
+      const second = nonceOf(body);
+      assert.notEqual(first, second);
+      assert.deepEqual((await db.load("form", cookie + second)).expires, expires);
+      assert.equal((await submit(first, key)).status, 403);
+      const last = await submit(second, correct ? key : wrong);
+      assert.equal(last.status, correct ? 303 : 403);
+      assert.equal(last.headers.has("location"), correct);
+      if (!correct) {
+        const end = await last.text();
+        assert.match(end, /Key not accepted/);
+        assert.doesNotMatch(end, /<form/);
+      }
     }
     await start();
   });
