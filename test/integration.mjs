@@ -446,6 +446,26 @@ test("HTTP, MariaDB, MCP SDK and controlled IMAP", async (t) => {
     assert.equal(box.closed, box.connections);
     box.hang = false;
   });
+  await t.test("Client identity comes from registration and OAuth routes have separate limits", async () => {
+    await start();
+    const marker = "<b>synthetic</b>";
+    assert.equal((await authorize({ client_id: marker })).status, 400);
+    const page = await authorize({ state: marker });
+    const body = await page.text();
+    assert.ok(body.includes(client_id) && !body.includes(marker));
+    for (const [path, n] of [
+      ["/approve", 8],
+      ["/token", 60],
+    ]) {
+      for (let i = 0; i < n; i++)
+        assert.equal((await post(path, {}, { Origin: issuer, "X-Forwarded-For": String(i) })).status, 400);
+      const blocked = await post(path, {}, { Origin: issuer });
+      assert.equal(blocked.status, 429);
+      assert.equal(blocked.headers.get("cache-control"), "no-store");
+      assert.ok(blocked.headers.has("retry-after"));
+    }
+    await start();
+  });
   await t.test("MCP outer limit rejects requests before bearer lookup", async () => {
     await start();
     let lookups = 0;

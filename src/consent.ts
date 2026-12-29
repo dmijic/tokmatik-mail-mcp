@@ -1,9 +1,10 @@
 import { config } from "./config.js";
 
-export function consent(client: string, nonce: string, remembered: boolean, retry = false) {
+export function consent(isCodex: boolean, nonce: string, remembered: boolean, retry = false) {
   const hr = config.UI_LANGUAGE === "hr";
   const t = (en: string, local: string) => (hr ? local : en);
-  const label = client === config.CODEX_CLIENT_ID ? "Codex" : "ChatGPT";
+  const label = isCodex ? "Codex" : "ChatGPT";
+  const client = isCodex ? config.CODEX_CLIENT_ID : config.CHATGPT_CLIENT_ID;
   return page(`<h1>${t("Connect", "Poveži")} ${label}</h1>
 <p>${t("Continue only if you started this request in", "Nastavi samo ako si upravo pokrenuo povezivanje u aplikaciji")} ${label}.</p>
 ${retry ? `<p class="error" role="alert">${t("Owner key did not match. Check your saved value. You can try once more within the original five minutes.", "Vlasnički ključ se ne podudara. Provjeri spremljenu vrijednost. Možeš pokušati još jednom unutar izvornih pet minuta.")}</p>` : `<small>${t("Approve within 5 minutes. If this form expires, restart in the app.", "Potvrdi u roku od 5 minuta. Nakon isteka pokreni novo povezivanje u aplikaciji.")}</small>`}

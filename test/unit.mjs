@@ -184,3 +184,13 @@ test("Invalid configuration fails closed without disclosing values", async () =>
   const { mailbox } = await import("../dist/mail.js");
   assert.throws(() => mailbox());
 });
+test("PDF rejects missing and duplicate object terminators", async () => {
+  const { pdf } = await import("./imap.mjs");
+  const source = pdf.toString("ascii");
+  const validate = (data) => attachment(part(data, "demo.pdf", "application/pdf"), data, limit);
+  assert.equal(validate(pdf).bytes, pdf.length);
+  for (const malformed of [source.replace("endobj", "broken"), source.replace("MediaBox", "endobj  ")]) {
+    assert.notEqual(malformed, source);
+    assert.throws(() => validate(Buffer.from(malformed)));
+  }
+});

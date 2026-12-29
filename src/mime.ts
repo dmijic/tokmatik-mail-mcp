@@ -162,7 +162,7 @@ export function attachment(p: Part, raw: Buffer, maxBytes: number) {
       )
     )
       reject();
-    if (!obj.endsWith("endobj") || obj.indexOf("endobj") !== obj.length - 6) reject();
+    if (!obj.endsWith("endobj") || obj.slice(0, -"endobj".length).includes("endobj")) reject();
     if (
       order[i] === offsets[root - 1] &&
       (!/\/Type\s*\/Catalog\b/.test(obj) || !/\/Pages\s+\d+\s+0\s+R/.test(obj))

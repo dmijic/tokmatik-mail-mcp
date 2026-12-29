@@ -16,7 +16,7 @@ Codes last 90 seconds, access tokens up to 10 minutes and the refresh family up 
 
 ## Resource limits
 
-The request deadline is 30 seconds. JSON bodies are capped at 32 KiB and forms at 8 KiB. Per owner, at most 60 authenticated requests per minute and two concurrent IMAP leases are permitted. Each process caps MCP requests at 180 per minute before bearer lookup, with a separate 180 for other routes and eight approval attempts per minute. Shared limits can reduce availability under abuse. Set edge limits too.
+The request deadline is 30 seconds. JSON bodies are capped at 32 KiB and forms at 8 KiB. Per owner, at most 60 authenticated requests per minute and two concurrent IMAP leases are permitted. Each process caps MCP requests at 180 per minute before bearer lookup, with a separate 180 for other routes and eight approval attempts and 60 token requests per minute. Shared limits can reduce availability under abuse. Set edge limits too.
 
 TLS certificate and hostname verification are required. The server bounds part sizes before decoding, MIME depth to 10, nodes to 100, encoded body to 512 KiB and encoded file to 1,500,000 bytes. PDF screening accepts a limited PDF 1.x subset with classic cross-reference tables and rejects many common features including filters. It is a heuristic filter, not a malware scanner. Never auto-open or execute files. TXT must be UTF-8. File names never become paths.
 

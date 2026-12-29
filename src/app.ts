@@ -6,23 +6,12 @@ import {
   McpServer,
 } from "@modelcontextprotocol/server";
 import express, { type ErrorRequestHandler } from "express";
+import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { codex, issuer, metadata, oauth, type State, scope } from "./auth.js";
 import { denied } from "./consent.js";
 import { connect, file, get, type Inbox, list, listing, mailbox, message, read, search } from "./mail.js";
 import { MailError } from "./mime.js";
-
-function rate(max: number) {
-  let start = 0,
-    used = 0;
-  return () => {
-    if (Date.now() - start >= 60000) {
-      start = Date.now();
-      used = 0;
-    }
-    return ++used <= max;
-  };
-}
 
 function tools(
   signal: AbortSignal,
@@ -103,9 +92,6 @@ export function application(
     .disable("trust proxy")
     .enable("strict routing")
     .enable("case sensitive routing");
-  const traffic = rate(180),
-    login = rate(8),
-    mcpRequests = rate(180);
   let active = 0,
     blocked = false;
   app.use(
@@ -119,8 +105,23 @@ export function application(
       },
     }),
   );
-  app.use((req, res, next) => {
+  app.use((_req, res, next) => {
     res.set("Cache-Control", "no-store");
+    next();
+  });
+  // Bound memory to two buckets. Requests behind the proxy cannot choose their own rate-limit key.
+  app.use(
+    rateLimit({
+      windowMs: 60000,
+      limit: 180,
+      legacyHeaders: false,
+      standardHeaders: "draft-7",
+      skip: (req) => req.path === "/healthz" && req.method === "GET",
+      keyGenerator: (req) => (req.path === "/mcp" ? "mcp" : "other"),
+      handler: (_req, res) => res.sendStatus(429),
+    }),
+  );
+  app.use((req, res, next) => {
     if (
       (host === new URL(issuer).host && req.get("X-Forwarded-Proto") !== "https") ||
       req.headers.host !== host ||
@@ -148,8 +149,6 @@ export function application(
       abort.abort();
     });
     if (req.path === "/healthz" && req.method === "GET") return res.json({ status: "ok" });
-    if (!(req.path === "/mcp" ? mcpRequests() : traffic()) || (req.path === "/approve" && !login()))
-      return res.set("Retry-After", "60").sendStatus(429);
     next();
   });
   metadata(app);

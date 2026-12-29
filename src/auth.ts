@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import OAuth from "@node-oauth/oauth2-server";
 import type { Express, Request, Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import { config } from "./config.js";
@@ -314,117 +315,131 @@ export function oauth(app: Express, db: State, key: string) {
     res
       .set("Referrer-Policy", "strict-origin")
       .type("html")
-      .send(consent(client.id, nonce, !!session));
+      .send(consent(client.id === config.CODEX_CLIENT_ID, nonce, !!session));
   });
-  app.post("/approve", async (req, res) => {
-    const input = form.safeParse(req.body);
-    const cookie = /(?:^|; )__Host-consent=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? "")?.[1];
-    if (req.headers.origin !== issuer) return res.status(403).type("html").send(denied("browser"));
-    if (!input.success || !req.is("application/x-www-form-urlencoded")) return invalid(res);
-    if (!cookie) return res.status(400).type("html").send(expired());
-    const k = cookie + input.data.nonce;
-    const record = await db.load("form", k);
-    if (!record || !(await db.consume("form", k))) return res.status(403).type("html").send(expired());
-    const q = record.data.q;
-    const { remember, forget, key: provided } = input.data;
-    let newCookie: string | undefined;
-    if (record.data.remembered) {
-      const session = await verified(req);
-      if (!session || hash(session) !== record.data.remembered || provided || remember)
-        return res.status(403).type("html").send(denied("browser"));
-      if (forget) {
-        await db.consume("browser", session);
-        res.clearCookie(browserCookie, cookieOptions);
-        return res
-          .type("text")
-          .send(
-            config.UI_LANGUAGE === "hr"
-              ? "Preglednik je zaboravljen. Pristup nije odobren."
-              : "Browser forgotten. Access was not granted.",
-          );
+  const limits = {
+    windowMs: 60000,
+    legacyHeaders: false,
+    standardHeaders: "draft-7" as const,
+    handler: (_req: Request, res: Response) => res.sendStatus(429),
+  };
+  app.post(
+    "/approve",
+    rateLimit({ ...limits, limit: 8, keyGenerator: () => "approval" }),
+    async (req, res) => {
+      const input = form.safeParse(req.body);
+      const cookie = /(?:^|; )__Host-consent=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? "")?.[1];
+      if (req.headers.origin !== issuer) return res.status(403).type("html").send(denied("browser"));
+      if (!input.success || !req.is("application/x-www-form-urlencoded")) return invalid(res);
+      if (!cookie) return res.status(400).type("html").send(expired());
+      const k = cookie + input.data.nonce;
+      const record = await db.load("form", k);
+      if (!record || !(await db.consume("form", k))) return res.status(403).type("html").send(expired());
+      const q = record.data.q;
+      const { remember, forget, key: provided } = input.data;
+      let newCookie: string | undefined;
+      if (record.data.remembered) {
+        const session = await verified(req);
+        if (!session || hash(session) !== record.data.remembered || provided || remember)
+          return res.status(403).type("html").send(denied("browser"));
+        if (forget) {
+          await db.consume("browser", session);
+          res.clearCookie(browserCookie, cookieOptions);
+          return res
+            .type("text")
+            .send(
+              config.UI_LANGUAGE === "hr"
+                ? "Preglednik je zaboravljen. Pristup nije odobren."
+                : "Browser forgotten. Access was not granted.",
+            );
+        }
+      } else {
+        if (forget || !provided) return res.status(403).type("html").send(denied("browser"));
+        if (!timingSafeEqual(Buffer.from(hash(provided)), Buffer.from(hash(key)))) {
+          if (record.data.retry) return res.status(403).type("html").send(denied("key"));
+          // Keep the original deadline and browser binding. The previous nonce was consumed.
+          const nonce = randomBytes(32).toString("hex");
+          await db.put("form", cookie + nonce, record.client.id, record.expires.getTime(), {
+            ...record.data,
+            retry: true,
+          });
+          return res
+            .status(403)
+            .set("Referrer-Policy", "strict-origin")
+            .type("html")
+            .send(consent(record.client.id === config.CODEX_CLIENT_ID, nonce, false, true));
+        }
+        if (remember) newCookie = randomBytes(32).toString("hex");
       }
-    } else {
-      if (forget || !provided) return res.status(403).type("html").send(denied("browser"));
-      if (!timingSafeEqual(Buffer.from(hash(provided)), Buffer.from(hash(key)))) {
-        if (record.data.retry) return res.status(403).type("html").send(denied("key"));
-        // Keep the original deadline and browser binding. The previous nonce was consumed.
-        const nonce = randomBytes(32).toString("hex");
-        await db.put("form", cookie + nonce, record.client.id, record.expires.getTime(), {
-          ...record.data,
-          retry: true,
-        });
-        return res
-          .status(403)
-          .set("Referrer-Policy", "strict-origin")
-          .type("html")
-          .send(consent(record.client.id, nonce, false, true));
-      }
-      if (remember) newCookie = randomBytes(32).toString("hex");
-    }
-    const out = new OAuth.Response();
-    await provider(db).authorize(new OAuth.Request({ headers: {}, method: "GET", query: q }), out, {
-      authenticateHandler: { handle: async () => ({ id: owner }) },
-    });
-    const loc = out.get("location");
-    if (typeof loc !== "string" || !loc.startsWith(`${q.redirect_uri}?`)) return invalid(res);
-    const target = new URL(loc);
-    target.searchParams.set("iss", issuer);
-    if (newCookie) {
-      await db.put(
-        "browser",
-        sessionKey(newCookie),
-        record.client.id,
-        Date.now() + lifetime,
-        db.claims(record.client),
-      );
-      res.cookie(browserCookie, newCookie, { ...cookieOptions, maxAge: lifetime });
-    }
-    res.set("Location", target.href).status(303).end();
-  });
-  app.post("/token", async (req: Request, res: Response) => {
-    const b = req.body;
-    if (b && targetResource.safeParse(b.resource).success) b.resource = resource;
-    if (
-      !req.is("application/x-www-form-urlencoded") ||
-      !b ||
-      req.headers.authorization ||
-      Object.values(b).some((v) => typeof v !== "string") ||
-      !grants.includes(b.grant_type) ||
-      b.resource !== resource ||
-      !db.client(b.client_id) ||
-      b.client_secret ||
-      (b.scope && b.scope !== scope)
-    )
-      return invalid(res);
-    const out = new OAuth.Response();
-    const c = await db.pool.getConnection();
-    try {
-      await c.beginTransaction();
-      const key = b.grant_type === "refresh_token" ? b.refresh_token : b.code;
-      if (typeof key !== "string") throw Error();
-      // Serialize rotation and replay handling on the same connection, across workers.
-      await c.execute("SELECT digest FROM oauth_state WHERE digest=? FOR UPDATE", [hash(key)]);
-      const tx = new State(db.pool, c);
-      try {
-        await provider(tx).token(
-          new OAuth.Request({ method: "POST", headers: req.headers, query: {}, body: b }),
-          out,
+      const out = new OAuth.Response();
+      await provider(db).authorize(new OAuth.Request({ headers: {}, method: "GET", query: q }), out, {
+        authenticateHandler: { handle: async () => ({ id: owner }) },
+      });
+      const loc = out.get("location");
+      if (typeof loc !== "string" || !loc.startsWith(`${q.redirect_uri}?`)) return invalid(res);
+      const target = new URL(loc);
+      target.searchParams.set("iss", issuer);
+      if (newCookie) {
+        await db.put(
+          "browser",
+          sessionKey(newCookie),
+          record.client.id,
+          Date.now() + lifetime,
+          db.claims(record.client),
         );
-      } catch (e) {
-        // Keep the replay revocation and consume failed PKCE codes.
-        if (!(e instanceof OAuth.OAuthError) || e instanceof OAuth.ServerError) throw e;
-        await c.commit();
-        return res.status(400).json({ error: "invalid_grant" });
+        res.cookie(browserCookie, newCookie, { ...cookieOptions, maxAge: lifetime });
       }
-      await c.commit();
-      return res.json(out.body);
-    } catch {
-      await c.rollback();
-      return res.status(400).json({ error: "invalid_grant" });
-    } finally {
-      c.release();
-    }
-  });
+      res.set("Location", target.href).status(303).end();
+    },
+  );
+  app.post(
+    "/token",
+    rateLimit({ ...limits, limit: 60, keyGenerator: () => "token" }),
+    async (req: Request, res: Response) => {
+      const b = req.body;
+      if (b && targetResource.safeParse(b.resource).success) b.resource = resource;
+      if (
+        !req.is("application/x-www-form-urlencoded") ||
+        !b ||
+        req.headers.authorization ||
+        Object.values(b).some((v) => typeof v !== "string") ||
+        !grants.includes(b.grant_type) ||
+        b.resource !== resource ||
+        !db.client(b.client_id) ||
+        b.client_secret ||
+        (b.scope && b.scope !== scope)
+      )
+        return invalid(res);
+      const out = new OAuth.Response();
+      const c = await db.pool.getConnection();
+      try {
+        await c.beginTransaction();
+        const key = b.grant_type === "refresh_token" ? b.refresh_token : b.code;
+        if (typeof key !== "string") throw Error();
+        // Serialize rotation and replay handling on the same connection, across workers.
+        await c.execute("SELECT digest FROM oauth_state WHERE digest=? FOR UPDATE", [hash(key)]);
+        const tx = new State(db.pool, c);
+        try {
+          await provider(tx).token(
+            new OAuth.Request({ method: "POST", headers: req.headers, query: {}, body: b }),
+            out,
+          );
+        } catch (e) {
+          // Keep the replay revocation and consume failed PKCE codes.
+          if (!(e instanceof OAuth.OAuthError) || e instanceof OAuth.ServerError) throw e;
+          await c.commit();
+          return res.status(400).json({ error: "invalid_grant" });
+        }
+        await c.commit();
+        return res.json(out.body);
+      } catch {
+        await c.rollback();
+        return res.status(400).json({ error: "invalid_grant" });
+      } finally {
+        c.release();
+      }
+    },
+  );
   app.post("/revoke", async (req, res) => {
     if (
       !req.is("application/x-www-form-urlencoded") ||
