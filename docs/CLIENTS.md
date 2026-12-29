@@ -22,7 +22,9 @@ codex mcp login mail-reader -c mcp_oauth_callback_port=49736 --scopes mail.read
 
 ## ChatGPT
 
-**Pending live verification.** The private setup reached the authorization page. A completed conversation and attachment transfer have not yet been confirmed.
+Verified on a private installation on 29 December 2026. Two fresh conversations found the exact test message and returned the expected control word and filenames. Repeated reads preserved Seen. ChatGPT reported receiving both small TXT and PDF resources, and both metadata digests matched the originals. The chat UI did not independently verify the raw bytes or the maximum supported size.
+
+Request search, read and retrieval together when testing attachments. A later turn may lack the message and part IDs. Confirm the exact subject before reading and select attachments by name. Never paste an OAuth link into chat.
 
 1. Use a workspace that permits custom MCP servers and enable developer access where required. ChatGPT must be able to reach the HTTPS endpoint. A local loopback URL is insufficient.
 2. In Plugins choose Add → Add custom MCP server. Enter a recognizable name such as TOKMATIK Mail, a read-only description, and your full MCP_PUBLIC_URL. Select OAuth.

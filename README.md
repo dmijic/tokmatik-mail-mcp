@@ -2,7 +2,7 @@
 
 A self-hosted MCP server for one owner and one IMAP inbox. Find a specific email, read a bounded excerpt or retrieve a selected attachment. Your AI client can draft a reply in chat. The server has no send or draft tool.
 
-**Status** · Early source release. GMX and Codex CLI have been exercised together on a private installation. See [client evidence](docs/CLIENTS.md) for what was verified with each client.
+**Status** · Early source release. ChatGPT and Codex CLI have both read a controlled message from GMX on a private installation. See [client evidence](docs/CLIENTS.md) for what was verified with each client.
 
 ## Why this project exists
 
