@@ -406,6 +406,19 @@ test("HTTP, MariaDB, MCP SDK and controlled IMAP", async (t) => {
     assert.equal(box.closed, box.connections);
     box.hang = false;
   });
+  await t.test("MCP outer limit rejects requests before bearer lookup", async () => {
+    await start();
+    let lookups = 0;
+    db.load = async () => {
+      lookups++;
+      return null;
+    };
+    for (let i = 0; i < 180; i++) assert.equal((await send(random())).status, 401);
+    assert.equal((await send(random())).status, 429);
+    assert.equal(lookups, 180);
+    assert.equal((await fetch(`${url}/healthz`)).status, 200);
+    await start();
+  });
   await t.test("Rate limit, revocation and new login", async () => {
     await start();
     await pool.query("DELETE FROM oauth_state WHERE kind='rate'");

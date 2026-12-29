@@ -104,7 +104,7 @@ export function application(
     .enable("case sensitive routing");
   const traffic = rate(180),
     login = rate(8),
-    invalidCalls = rate(180);
+    mcpRequests = rate(180);
   let active = 0,
     blocked = false;
   app.use(
@@ -145,7 +145,7 @@ export function application(
       abort.abort();
     });
     if (req.path === "/healthz" && req.method === "GET") return res.json({ status: "ok" });
-    if ((req.path !== "/mcp" && !traffic()) || (req.path === "/approve" && !login()))
+    if (!(req.path === "/mcp" ? mcpRequests() : traffic()) || (req.path === "/approve" && !login()))
       return res.set("Retry-After", "60").sendStatus(429);
     next();
   });
@@ -164,7 +164,6 @@ export function application(
     async (req, res, next) => {
       const bearer = /^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization ?? "")?.[1];
       const r = configured && bearer ? await db.load("access", bearer) : null;
-      if (!r && !invalidCalls()) return res.set("Retry-After", "60").sendStatus(429);
       if (!r) return res.set("WWW-Authenticate", challenge).status(401).end();
       if (r.scope?.length !== 1 || r.scope[0] !== scope)
         return res.set("WWW-Authenticate", `${challenge}, error="insufficient_scope"`).status(403).end();

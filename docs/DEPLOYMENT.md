@@ -5,7 +5,7 @@
 1. Choose a dedicated hostname, Node 24, a local MariaDB instance with InnoDB, private runtime variables and outbound IMAP TLS. Check pricing and network policy first. Record previous DNS and hosting state. Use an unused hostname and provision a trusted TLS certificate.
 2. Place the process behind an HTTPS reverse proxy. Forward the original Host, Authorization, Accept, Content-Type and MCP-Protocol-Version. Overwrite X-Forwarded-Proto with https only for verified HTTPS traffic. Keep port 3000 or the assigned app port on loopback. Redirect HTTP before proxying. Do not cache responses or record bodies or query strings.
 3. Create a dedicated database and user. Local TCP on port 3306 must work. Permit CREATE for initial table creation, then restrict to SELECT, INSERT, UPDATE and DELETE on that database. No public SQL listener is needed.
-4. From a reviewed checkout run `npm ci`, `npm run build` and `npm start` with [runtime settings](CONFIGURATION.md) injected. Never serve the source directory as static files. Leave IMAP_PASSWORD blank until the preflight succeeds.
+4. From a reviewed checkout run `npm ci --ignore-scripts`, `npm run build` and `npm start` with [runtime settings](CONFIGURATION.md) injected. Provide secrets only at runtime after building. If a host exposes settings to builds, treat the builder as privileged and review every build step before deployment. Never serve the source directory as static files. Leave IMAP_PASSWORD blank until the preflight succeeds.
 
 ## Hostinger Node.js Web App
 

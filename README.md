@@ -68,7 +68,7 @@ Use Git, Node.js 24.x with npm 11 and an unprivileged user on macOS or Linux. Th
 ```sh
 git clone https://github.com/dmijic/tokmatik-mail-mcp.git
 cd tokmatik-mail-mcp
-npm ci
+npm ci --ignore-scripts
 npm run build
 npm test
 npm run demo

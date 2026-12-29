@@ -3,7 +3,7 @@
 Use the [prerequisites](../README.md#prerequisites). The integration command doubles as the local demo.
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run lint
 npm run typecheck
 npm test
