@@ -319,8 +319,8 @@ export function oauth(app: Express, db: State, key: string) {
   app.post("/approve", async (req, res) => {
     const input = form.safeParse(req.body);
     const cookie = /(?:^|; )__Host-consent=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? "")?.[1];
-    if (!input.success || req.headers.origin !== issuer || !req.is("application/x-www-form-urlencoded"))
-      return invalid(res);
+    if (req.headers.origin !== issuer) return res.status(403).type("html").send(denied("browser"));
+    if (!input.success || !req.is("application/x-www-form-urlencoded")) return invalid(res);
     if (!cookie) return res.status(400).type("html").send(expired());
     const k = cookie + input.data.nonce;
     const record = await db.load("form", k);

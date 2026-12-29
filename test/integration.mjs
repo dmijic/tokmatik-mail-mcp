@@ -154,6 +154,9 @@ test("HTTP, MariaDB, MCP SDK and controlled IMAP", async (t) => {
   await t.test("Form preserves Origin without parameters and rejects null Origin", async () => {
     const page = await authorize();
     assert.equal(page.headers.get("referrer-policy"), "strict-origin");
+    const noOrigin = await post("/approve", {});
+    assert.equal(noOrigin.status, 403);
+    assert.match(await noOrigin.text(), /Browser verification failed/);
     const rejected = await post("/approve", {}, { Origin: "null" });
     assert.equal(rejected.status, 403);
     assert.match(await rejected.text(), /Browser verification failed/);
